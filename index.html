@@ -1,13 +1,1925 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=64&h=64&fit=crop" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Travel with Me - 我们的旅行手账</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
-</html>
+<!DOCTYPE html>
+<html lang="zh-CN"><head><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Travel with Me - 智能旅行手账与AA清算</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              paper: '#ECE7DF',
+              darkWood: '#2C2A29',
+              cardBg: '#FFFFFF',
+              borderCol: '#DCD6CC',
+              accent: '#E2DCD2'
+            }
+          }
+        }
+      }
+    </script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest" crossorigin="anonymous"></script>
+    <!-- Supabase Browser CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" crossorigin="anonymous"></script>
+    <style>
+      body { background-color: #ECE7DF; color: #2C2A29; }
+    </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.right-5{right:1.25rem}.top-0{top:0px}.top-5{top:1.25rem}.right-4{right:1rem}.top-4{top:1rem}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mt-8{margin-top:2rem}.mb-3{margin-bottom:0.75rem}.mt-2{margin-top:0.5rem}.inline-block{display:inline-block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-11{height:2.75rem}.h-2{height:0.5rem}.h-4{height:1rem}.h-48{height:12rem}.h-5{height:1.25rem}.h-full{height:100%}.min-h-screen{min-height:100vh}.w-11{width:2.75rem}.w-2{width:0.5rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-full{width:100%}.max-w-6xl{max-width:72rem}.max-w-xl{max-width:36rem}.translate-y-\[-20px\]{--tw-translate-y:-20px;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.transform{transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.cursor-pointer{cursor:pointer}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-3{gap:0.75rem}.gap-1{gap:0.25rem}.gap-6{gap:1.5rem}.space-y-10 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(2.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(2.5rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.whitespace-nowrap{white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.rounded-3xl{border-radius:1.5rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-\[\#DCD6CC\]{--tw-border-opacity:1;border-color:rgb(220 214 204 / var(--tw-border-opacity, 1))}.border-white\/10{border-color:rgb(255 255 255 / 0.1)}.border-\[\#E2DCD2\]{--tw-border-opacity:1;border-color:rgb(226 220 210 / var(--tw-border-opacity, 1))}.bg-\[\#2C2A29\]{--tw-bg-opacity:1;background-color:rgb(44 42 41 / var(--tw-bg-opacity, 1))}.bg-\[\#E2DCD2\]{--tw-bg-opacity:1;background-color:rgb(226 220 210 / var(--tw-bg-opacity, 1))}.bg-emerald-500{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/10{background-color:rgb(255 255 255 / 0.1)}.bg-white\/95{background-color:rgb(255 255 255 / 0.95)}.bg-white\/90{background-color:rgb(255 255 255 / 0.9)}.bg-amber-500{--tw-bg-opacity:1;background-color:rgb(245 158 11 / var(--tw-bg-opacity, 1))}.object-cover{object-fit:cover}.p-6{padding:1.5rem}.p-8{padding:2rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-3\.5{padding-top:0.875rem;padding-bottom:0.875rem}.pb-20{padding-bottom:5rem}.pt-2{padding-top:0.5rem}.font-sans{font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.text-3xl{font-size:1.875rem;line-height:2.25rem}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.tracking-tight{letter-spacing:-0.025em}.tracking-wide{letter-spacing:0.025em}.text-\[\#141413\]{--tw-text-opacity:1;color:rgb(20 20 19 / var(--tw-text-opacity, 1))}.text-\[\#2C2A29\]{--tw-text-opacity:1;color:rgb(44 42 41 / var(--tw-text-opacity, 1))}.text-\[\#FDFBF7\]{--tw-text-opacity:1;color:rgb(253 251 247 / var(--tw-text-opacity, 1))}.text-emerald-600{--tw-text-opacity:1;color:rgb(5 150 105 / var(--tw-text-opacity, 1))}.text-white\/70{color:rgb(255 255 255 / 0.7)}.text-\[\#1A1817\]{--tw-text-opacity:1;color:rgb(26 24 23 / var(--tw-text-opacity, 1))}.text-\[\#444\]{--tw-text-opacity:1;color:rgb(68 68 68 / var(--tw-text-opacity, 1))}.text-\[\#666\]{--tw-text-opacity:1;color:rgb(102 102 102 / var(--tw-text-opacity, 1))}.text-\[\#777\]{--tw-text-opacity:1;color:rgb(119 119 119 / var(--tw-text-opacity, 1))}.text-amber-600{--tw-text-opacity:1;color:rgb(217 119 6 / var(--tw-text-opacity, 1))}.antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-300{transition-duration:300ms}.duration-500{transition-duration:500ms}.hover\:bg-\[\#44403D\]:hover{--tw-bg-opacity:1;background-color:rgb(68 64 61 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#D4CCE0\]:hover{--tw-bg-opacity:1;background-color:rgb(212 204 224 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#ECE7DF\]:hover{--tw-bg-opacity:1;background-color:rgb(236 231 223 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-400:hover{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#444\]:hover{--tw-bg-opacity:1;background-color:rgb(68 68 68 / var(--tw-bg-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:shadow-md:hover{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.group:hover .group-hover\:scale-105{--tw-scale-x:1.05;--tw-scale-y:1.05;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.group:hover .group-hover\:text-amber-700{--tw-text-opacity:1;color:rgb(180 83 9 / var(--tw-text-opacity, 1))}@media (min-width: 640px){.sm\:gap-3{gap:0.75rem}.sm\:p-12{padding:3rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-4xl{font-size:2.25rem;line-height:2.5rem}}@media (min-width: 768px){.md\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.md\:flex-row{flex-direction:row}}</style></head>
+<body class="min-h-screen pb-20 antialiased font-sans">
+
+    <!-- 一键复制完整源码横幅（方便直接在预览页一键复制 index.html） -->
+    
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-5 right-5 z-50 bg-[#2C2A29] text-[#FDFBF7] px-5 py-3 rounded-2xl shadow-2xl text-sm flex items-center gap-3 border border-white/10 hidden transition-all duration-300 transform translate-y-[-20px]">
+        <span>✨ 操作成功</span>
+    </div>
+
+    <!-- Header -->
+    <header class="bg-white/95 backdrop-blur-md border-b border-[#DCD6CC] sticky top-0 z-40 px-4 sm:px-6 py-4 shadow-xs">
+        <div class="max-w-6xl mx-auto flex justify-between items-center gap-3 flex-wrap">
+            <div class="flex items-center gap-3 cursor-pointer" onclick="app.goHome()">
+                <div class="w-11 h-11 rounded-2xl bg-[#2C2A29] text-[#FDFBF7] flex items-center justify-center shadow-md font-bold text-lg">🧭</div>
+                <div>
+                    <h1 class="text-xl font-bold tracking-tight">Travel with Me</h1>
+                    <div id="sync-status" class="flex items-center gap-2 text-xs text-emerald-600 font-medium"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span> 本地缓存模式 🟡</div>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+                <button id="langBtn" onclick="app.toggleLang()" class="px-3.5 py-2 bg-white hover:bg-[#ECE7DF] text-[#2C2A29] border border-[#DCD6CC] text-xs sm:text-sm rounded-2xl font-bold transition flex items-center gap-1.5">🌐 EN</button>
+                <button id="backBtn" onclick="app.goHome()" class="px-4 py-2 bg-[#E2DCD2] text-[#2C2A29] text-xs sm:text-sm rounded-2xl font-medium hover:bg-[#D4CCE0] transition hidden items-center gap-1.5">← 返回主页</button>
+                <button id="shareBtn" onclick="app.shareLink()" class="px-4 py-2.5 bg-[#2C2A29] text-[#FDFBF7] text-xs sm:text-sm rounded-2xl font-medium hover:bg-[#44403D] transition flex items-center gap-2 shadow-sm">🔗 分享同行链接</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 mt-8">
+        <div id="app-content">
+                    <div class="space-y-10">
+                        <div class="bg-white border border-[#DCD6CC] rounded-3xl p-8 sm:p-12 shadow-xs flex flex-col md:flex-row justify-between items-center gap-6">
+                            <div>
+                                <span class="inline-block px-3.5 py-1 rounded-full bg-[#E2DCD2] text-[#444] text-xs font-semibold mb-3">✨ 智能协同旅行手账</span>
+                                <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#1A1817]">带着热情与手账，去探索世界吧。</h2>
+                                <p class="text-sm text-[#666] mt-2 max-w-xl leading-relaxed">支持行程规划、Google Maps 导航、航班住宿、分天天气、单程导出 PDF 与高级 AA 制智能结账清算。</p>
+                            </div>
+                            <button onclick="app.openModal('newTrip')" class="px-6 py-3.5 bg-[#2C2A29] text-[#FDFBF7] text-sm rounded-2xl font-bold hover:bg-[#444] transition shadow-md flex items-center gap-2 whitespace-nowrap">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="plus" aria-hidden="true" class="lucide lucide-plus w-5 h-5"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> 立即规划新旅程
+                            </button>
+                        </div>
+
+                        <div class="space-y-4">
+                            <h3 class="text-xl font-bold tracking-tight text-[#1A1817] flex items-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="calendar" aria-hidden="true" class="lucide lucide-calendar w-5 h-5 text-amber-600"><path d="M8 2v3"></path><path d="M16 2v3"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path></svg> 即将来临的旅行计划
+                            </h3>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                
+                                        <div onclick="app.selectTrip('1')" class="bg-white border border-[#DCD6CC] rounded-3xl overflow-hidden shadow-xs hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                            <div class="h-48 relative overflow-hidden">
+                                                <img src="https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=800" class="w-full h-full object-cover group-hover:scale-105 transition duration-500">
+                                                <div class="absolute top-4 right-4 bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-bold text-[#2C2A29] shadow-sm">
+                                                    就是今天！
+                                                </div>
+                                            </div>
+                                            <div class="p-6 space-y-3">
+                                                <span class="text-xs font-semibold text-[#666] tracking-wide uppercase bg-[#E2DCD2] px-3 py-1 rounded-full">日本·东京 (Tokyo)</span>
+                                                <h4 class="text-xl font-bold text-[#1A1817] group-hover:text-amber-700 transition">日本东京 5天4夜冬季美食与雪景之旅</h4>
+                                                <div class="flex justify-between items-center text-sm text-[#777] pt-2 border-t border-[#E2DCD2]">
+                                                    <span>2026-12-25 ~ 2026-12-29</span>
+                                                    <span class="font-semibold text-[#2C2A29] flex items-center gap-1">进入手账 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="chevron-right" aria-hidden="true" class="lucide lucide-chevron-right w-4 h-4"><path d="m9 18 6-6-6-6"></path></svg></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    
+                            </div>
+                        </div>
+                    </div>
+                </div>
+    </main>
+
+    <!-- Modals Container -->
+    <div id="modal-root"></div>
+
+    <script>
+        // ============================================================
+        // Supabase 项目配置（只需核对或替换下方 SUPABASE_PROJECT_ID 即可）
+        // 若出现 42501 permission denied for table trips，请在 Supabase SQL Editor 执行：
+        // GRANT USAGE ON SCHEMA public TO anon, authenticated;
+        // GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trips TO anon, authenticated;
+        // ============================================================
+        const SUPABASE_PROJECT_ID = 'ztbozybvkyoaxrrushqm';
+        const RAW_SUPABASE_URL = `https://ztbozybvkyoaxrrushqm.supabase.co`;
+        const SUPABASE_URL = RAW_SUPABASE_URL.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+        const SUPABASE_ANON_KEY = 'sb_publishable_LnfjU3Q3D0NlHxg76p7feQ_R5TlEvUr';
+
+        const I18N = {
+            zh: {
+                langBtn: '🌐 EN',
+                backHome: '← 返回主页',
+                shareLink: '🔗 分享同行链接',
+                shareToast: '🔗 专属同行链接已复制！',
+                cloudSyncing: 'Supabase 云端实时同步中 🟢',
+                localFallback: '本地缓存模式 🟡',
+                heroBadge: '✨ 智能协同旅行手账',
+                heroTitle: '带着热情与手账，去探索世界吧。',
+                heroDesc: '支持行程规划、Google Maps 导航、航班住宿、分天天气、单程导出 PDF 与高级 AA 制智能结账清算。',
+                newTripBtn: '立即规划新旅程',
+                upcomingTitle: '即将来临的旅行计划',
+                daysLeftToday: '就是今天！',
+                daysLeftFuture: (d) => `距离出发还有 ${d} 天`,
+                enterJournal: '进入手账',
+                editTripInfo: '编辑旅程信息',
+                exportPdf: '📄 导出 PDF',
+                companionsLabel: '同行伙伴:',
+                tabItinerary: '每日行程 & 交通',
+                tabRecommendations: '智能推荐景点',
+                tabFlightsHotels: '航班与酒店住宿',
+                tabWeather: '分天天气与指南',
+                tabExpenses: '多币种记账与AA清算',
+                tabMemories: '旅途回忆相册'
+            },
+            en: {
+                langBtn: '🌐 中文',
+                backHome: '← Home',
+                shareLink: '🔗 Share Trip Link',
+                shareToast: '🔗 Trip link copied to clipboard!',
+                cloudSyncing: 'Supabase Cloud Sync Active 🟢',
+                localFallback: 'Local Cache Mode 🟡',
+                heroBadge: '✨ Smart Collaborative Travel Journal',
+                heroTitle: 'Pack your journal and explore the world.',
+                heroDesc: 'Includes itinerary planning, Google Maps links, flights & hotels, daily weather, single-trip PDF export, and smart AA settlement.',
+                newTripBtn: 'Create New Trip',
+                upcomingTitle: 'Upcoming Trips',
+                daysLeftToday: 'Today!',
+                daysLeftFuture: (d) => `${d} day(s) to go`,
+                enterJournal: 'Open Journal',
+                editTripInfo: 'Edit Trip',
+                exportPdf: '📄 Export PDF',
+                companionsLabel: 'Companions:',
+                tabItinerary: 'Daily Itinerary',
+                tabRecommendations: 'Top Picks',
+                tabFlightsHotels: 'Flights & Hotels',
+                tabWeather: 'Daily Weather',
+                tabExpenses: 'Expenses & AA Split',
+                tabMemories: 'Photo Memories'
+            }
+        };
+
+        const initialState = [
+            {
+                id: '1',
+                title: '日本东京 5天4夜冬季美食与雪景之旅',
+                destination: '日本·东京 (Tokyo)',
+                startDate: '2026-12-25',
+                endDate: '2026-12-29',
+                currency: 'RM',
+                companions: 3,
+                companionNames: ['我', 'Alex', 'Sarah'],
+                preTripNotes: '1. 提前确认护照有效期与离线机票/酒店凭证。\n2. 冬季东京早晚温差较大，注意防风保暖。',
+                coverImage: 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=800',
+                dailyWeather: {
+                    'Day 1': { temp: '6°C / 1°C', condition: '多云 ☁️', advice: '抵达东京气温较低，建议出机场前穿好羽绒服，注意保暖。', packing: ['厚羽绒服', '发热保暖内衣', '大容量充电宝'] },
+                    'Day 2': { temp: '4°C / -1°C', condition: '小雪 ❄️', advice: '有降雪可能，户外步行地面湿滑，请务必穿防滑雪地靴。', packing: ['防滑雪地靴', '防风手套', '暖贴'] },
+                    'Day 3': { temp: '8°C / 2°C', condition: '晴朗 ☀️', advice: '晴空万里，适合登高远眺，阳光下舒适但风较大。', packing: ['太阳镜', '润唇膏', '围巾'] }
+                },
+                flights: [
+                    { id: 'f1', type: '去程', flightNo: 'JL 0724', date: '2026-12-25', time: '09:15 -> 17:30', route: '吉隆坡 (KUL) -> 东京成田 (NRT)' }
+                ],
+                hotels: [
+                    { id: 'h1', name: '新宿格拉斯丽酒店', address: '东京都新宿区歌舞伎町 1-19-1', checkIn: '2026-12-25', checkOut: '2026-12-29' }
+                ],
+                itinerary: {
+                    'Day 1': [
+                        { id: 'i1', time: '18:00', title: '抵达东京与新宿入住', desc: '入住酒店，和哥斯拉合影。', transport: '在机场B1层搭乘 Narita Express (N\'EX) 直达新宿站，出站步行 5 分钟即到酒店。', distance: '起点 / 机场至酒店 80km', opening: '全天', mapUrl: 'https://maps.google.com/?q=Shinjuku', photo: '' },
+                        { id: 'i2', time: '20:00', title: '思出横丁晚餐', desc: '品尝碳烤串烧。', transport: '从新宿站西口步行 3 分钟即可到达昭和风情横丁。', distance: '距上一站：步行 5 分钟 (约 400米)', opening: '17:00 - 24:00', mapUrl: 'https://maps.google.com/?q=Omoide+Yokocho', photo: '' }
+                    ],
+                    'Day 2': [
+                        { id: 'i3', time: '09:30', title: '浅草寺雷门', desc: '参观最古老寺庙。', transport: '搭乘地铁银座线至浅草站。', distance: '距上一站：地铁约 25 分钟', opening: '06:00 - 17:00', mapUrl: 'https://maps.google.com/?q=Senso-ji', photo: '' }
+                    ]
+                },
+                masterSpots: [
+                    { id: 's1', name: '涩谷空中展望台 (Shibuya Sky)', desc: '俯瞰全球最繁忙十字路口，绝佳日落观赏点。', img: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?w=600', mapUrl: 'https://maps.google.com/?q=Shibuya+Sky', rednoteUrl: 'https://www.xiaohongshu.com' },
+                    { id: 's2', name: '东京晴空塔', desc: '350米高空俯瞰全景雪景。', img: 'https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?w=600', mapUrl: 'https://maps.google.com/?q=Tokyo+Skytree', rednoteUrl: 'https://www.xiaohongshu.com' },
+                    { id: 's3', name: '筑地场外市场', desc: '品尝最新鲜的海鲜丼与烤生蚝。', img: 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=600', mapUrl: 'https://maps.google.com/?q=Tsukiji', rednoteUrl: 'https://www.xiaohongshu.com' }
+                ],
+                expenses: [
+                    { id: 'e1', title: '往返机票', amount: 2400, currency: 'MYR', convertedRM: 2400, paidBy: 'Alex', splitMode: 'equal', splitAmong: ['我', 'Alex', 'Sarah'], customShares: {}, category: '交通' },
+                    { id: 'e2', title: '居酒屋晚餐', amount: 12000, currency: 'JPY', convertedRM: 348, paidBy: '我', splitMode: 'equal', splitAmong: ['我', 'Alex'], customShares: {}, category: '餐饮' }
+                ],
+                memories: [
+                    { id: 'm1', url: 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=600', date: '2026-12-25', location: '新宿歌舞伎町', comment: '刚到东京的第一顿串烧，氛围感绝了！' }
+                ]
+            }
+        ];
+
+        const escapeHtml = (str) =>
+            String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+
+        class TravelApp {
+            constructor() {
+                this.lang = localStorage.getItem('travel_lang_v1') || 'zh';
+                this.trips = JSON.parse(localStorage.getItem('travel_app_demo_v1')) || initialState;
+                this.selectedTripId = null;
+                this.activeTab = 'itinerary';
+                this.activeDayTab = 'Day 1';
+                this.activeWeatherDay = 'Day 1';
+                this.supabase = null;
+                this.cloudConnected = false;
+                window.app = this;
+                this.render();
+                this.initSupabase();
+            }
+
+            t() {
+                return I18N[this.lang] || I18N.zh;
+            }
+
+            toggleLang() {
+                this.lang = this.lang === 'zh' ? 'en' : 'zh';
+                localStorage.setItem('travel_lang_v1', this.lang);
+                this.render();
+                this.showToast(this.lang === 'en' ? '🌐 Switched to English' : '🌐 已切换为中文');
+            }
+
+            setSyncStatus(text, isCloud) {
+                const el = document.getElementById('sync-status');
+                if (!el) return;
+                el.innerHTML = `<span class="w-2 h-2 rounded-full ${isCloud ? 'bg-emerald-500' : 'bg-amber-500'} animate-pulse"></span> ${text}`;
+            }
+
+            async initSupabase() {
+                const dict = this.t();
+                if (typeof window.supabase === 'undefined' || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
+                    this.setSyncStatus(dict.localFallback, false);
+                    return;
+                }
+
+                try {
+                    this.supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                    const { data, error } = await this.supabase.from('trips').select('id, data');
+                    if (error) {
+                        console.error('Supabase load error:', error);
+                        this.setSyncStatus(dict.localFallback, false);
+                        return;
+                    }
+
+                    if (Array.isArray(data) && data.length > 0) {
+                        this.trips = data.map((row) => row.data).filter(Boolean);
+                        localStorage.setItem('travel_app_demo_v1', JSON.stringify(this.trips));
+                        this.render();
+                    } else {
+                        for (const tr of this.trips) {
+                            const { error: upsertErr } = await this.supabase
+                                .from('trips')
+                                .upsert({ id: tr.id, data: tr, updated_at: new Date().toISOString() });
+                            if (upsertErr) {
+                                console.error('Supabase initial upsert error:', upsertErr);
+                                this.showToast(`⚠️ 云端初始化写入失败: ${upsertErr.message}`);
+                            } else {
+                                console.log('Supabase initial upsert success:', tr.id);
+                            }
+                        }
+                    }
+
+                    this.cloudConnected = true;
+                    this.setSyncStatus(dict.cloudSyncing, true);
+
+                    this.supabase
+                        .channel('trips-realtime-channel')
+                        .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, async () => {
+                            const { data: latest } = await this.supabase.from('trips').select('id, data');
+                            if (Array.isArray(latest) && latest.length > 0) {
+                                this.trips = latest.map((row) => row.data).filter(Boolean);
+                                localStorage.setItem('travel_app_demo_v1', JSON.stringify(this.trips));
+                                this.render();
+                            }
+                        })
+                        .subscribe();
+                } catch (err) {
+                    console.error('Supabase init error:', err);
+                    this.setSyncStatus(dict.localFallback, false);
+                }
+            }
+
+            async save() {
+                localStorage.setItem('travel_app_demo_v1', JSON.stringify(this.trips));
+                this.render();
+
+                if (this.cloudConnected && this.supabase) {
+                    try {
+                        for (const tr of this.trips) {
+                            const { data: savedRow, error: saveErr } = await this.supabase
+                                .from('trips')
+                                .upsert({ id: tr.id, data: tr, updated_at: new Date().toISOString() })
+                                .select('id, updated_at');
+                            if (saveErr) {
+                                console.error('Supabase save error:', saveErr);
+                                this.showToast(`⚠️ 云端同步写入失败: ${saveErr.message}`);
+                            } else {
+                                console.log('Supabase upsert success:', savedRow);
+                            }
+                        }
+                    } catch (err) {
+                        console.error('Supabase sync save error:', err);
+                        this.showToast(`⚠️ 云端同步异常: ${err.message || err}`);
+                    }
+                } else {
+                    console.warn('Supabase not connected when save() called. cloudConnected:', this.cloudConnected);
+                }
+            }
+
+            showToast(msg) {
+                const t = document.getElementById('toast');
+                t.querySelector('span').innerText = msg;
+                t.classList.remove('hidden', 'translate-y-[-20px]');
+                setTimeout(() => {
+                    t.classList.add('translate-y-[-20px]');
+                    setTimeout(() => t.classList.add('hidden'), 300);
+                }, 3000);
+            }
+
+            shareLink() {
+                navigator.clipboard.writeText(window.location.href);
+                this.showToast(this.t().shareToast);
+            }
+
+            copyFullHtmlSource() {
+                try {
+                    // 克隆当前 DOM 并移除临时复制横幅，确保导出的 index.html 源码干净完整
+                    const cloneDoc = document.documentElement.cloneNode(true);
+                    const barEl = cloneDoc.querySelector('#copySourceBar');
+                    if (barEl) barEl.remove();
+                    const fullHtml = '<!DOCTYPE html>\n' + cloneDoc.outerHTML;
+                    const btn = document.getElementById('oneClickCopyBtn');
+                    const onCopied = () => {
+                        this.showToast('✅ 已一键复制完整 index.html 源码！去 GitHub 全选粘贴即可');
+                        if (btn) {
+                            const orig = btn.innerText;
+                            btn.innerText = '✅ 已复制完整源码';
+                            setTimeout(() => {
+                                btn.innerText = orig;
+                            }, 2500);
+                        }
+                    };
+
+                    if (navigator.clipboard && window.isSecureContext) {
+                        navigator.clipboard.writeText(fullHtml).then(onCopied).catch(() => {
+                            this.fallbackCopyText(fullHtml, onCopied);
+                        });
+                    } else {
+                        this.fallbackCopyText(fullHtml, onCopied);
+                    }
+                } catch (err) {
+                    console.error('Copy full HTML failed:', err);
+                    this.showToast('⚠️ 复制失败，请尝试右侧编辑器右上角的复制按钮');
+                }
+            }
+
+            fallbackCopyText(text, callback) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (typeof callback === 'function') callback();
+            }
+
+            goHome() {
+                this.selectedTripId = null;
+                document.getElementById('backBtn').classList.add('hidden');
+                document.getElementById('backBtn').classList.remove('flex');
+                this.render();
+            }
+
+            selectTrip(id) {
+                this.selectedTripId = id;
+                document.getElementById('backBtn').classList.remove('hidden');
+                document.getElementById('backBtn').classList.add('flex');
+                this.render();
+            }
+
+            exportTripPDF(tripId) {
+                const trip = this.trips.find(t => t.id === tripId);
+                if (!trip) return;
+
+                const flightsHtml = (trip.flights || []).length > 0
+                    ? trip.flights.map(f => `
+                        <div class="card">
+                            <div class="card-top"><strong>${escapeHtml(f.type)} · ${escapeHtml(f.flightNo)}</strong><span>${escapeHtml(f.date)} | ${escapeHtml(f.time)}</span></div>
+                            <div class="card-main">${escapeHtml(f.route)}</div>
+                        </div>
+                    `).join('')
+                    : '<div class="empty">暂无航班记录</div>';
+
+                const hotelsHtml = (trip.hotels || []).length > 0
+                    ? trip.hotels.map(h => `
+                        <div class="card">
+                            <div class="card-top"><strong>${escapeHtml(h.name)}</strong><span>入住 ${escapeHtml(h.checkIn)} ~ 退房 ${escapeHtml(h.checkOut)}</span></div>
+                            <div class="card-sub">📍 ${escapeHtml(h.address || '未填写地址')}</div>
+                        </div>
+                    `).join('')
+                    : '<div class="empty">暂无酒店记录</div>';
+
+                const notesText = escapeHtml(trip.preTripNotes || '1. 提前确认证件有效期与行程凭证。\n2. 出行前关注目的地天气变化。').replace(/\n/g, '<br/>');
+
+                const daysHtml = Object.entries(trip.itinerary || {}).map(([dayKey, items]) => `
+                    <div class="day-box">
+                        <div class="day-header">${escapeHtml(dayKey)}</div>
+                        ${(items || []).length > 0 ? items.map(it => `
+                            <div class="item-row">
+                                <span class="time-pill">${escapeHtml(it.time)}</span>
+                                <div class="item-content">
+                                    <div class="item-title">${escapeHtml(it.title)} <span class="open-tag">${escapeHtml(it.opening || '')}</span></div>
+                                    <div class="item-desc">${escapeHtml(it.desc || '')}</div>
+                                    <div class="item-meta">🚌 交通：${escapeHtml(it.transport || '')} &nbsp;|&nbsp; 📍 距离：${escapeHtml(it.distance || '')}</div>
+                                </div>
+                            </div>
+                        `).join('') : '<div class="empty">当日暂无行程安排</div>'}
+                    </div>
+                `).join('');
+
+                const docHtml = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>${escapeHtml(trip.title)} - PDF 手册</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 28px 34px; color: #1E1C1A; line-height: 1.55; font-size: 13px; }
+  .banner { background: #F5F1EA; border: 1px solid #DCD6CC; border-radius: 16px; padding: 20px 24px; margin-bottom: 20px; }
+  .pill { display: inline-block; background: #2C2A29; color: #FFF; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; margin-bottom: 8px; }
+  h1 { margin: 0 0 8px; font-size: 21px; }
+  .meta { font-size: 12px; color: #555; }
+  h2 { font-size: 15px; border-left: 4px solid #2C2A29; padding-left: 10px; margin: 20px 0 10px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { background: #FAF8F5; border: 1px solid #E2DCD2; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .card-top { display: flex; justify-content: space-between; font-size: 12px; color: #444; margin-bottom: 4px; gap: 8px; }
+  .card-main { font-weight: 700; font-size: 13.5px; }
+  .card-sub { font-size: 12px; color: #666; }
+  .notes { background: #FFFDF8; border: 1px solid #E5DEC9; border-radius: 12px; padding: 14px 18px; }
+  .day-box { border: 1px solid #DCD6CC; border-radius: 14px; overflow: hidden; margin-bottom: 14px; page-break-inside: avoid; }
+  .day-header { background: #2C2A29; color: #FFF; padding: 8px 14px; font-weight: 700; }
+  .item-row { display: flex; gap: 12px; padding: 10px 14px; border-bottom: 1px dashed #E2DCD2; }
+  .item-row:last-child { border-bottom: none; }
+  .time-pill { background: #ECE7DF; border-radius: 8px; padding: 3px 8px; font-weight: 700; font-size: 12px; height: fit-content; }
+  .item-title { font-weight: 700; font-size: 13.5px; }
+  .open-tag { font-size: 11px; font-weight: 400; color: #666; margin-left: 8px; }
+  .item-desc { color: #444; margin-top: 3px; }
+  .item-meta { font-size: 11.5px; color: #555; margin-top: 5px; background: #FAF8F5; padding: 5px 9px; border-radius: 8px; }
+  .empty { color: #888; font-size: 12px; padding: 10px 14px; }
+  @media print { @page { margin: 14mm; size: A4; } body { margin: 0; } }
+</style>
+</head>
+<body>
+  <div class="banner">
+    <span class="pill">${escapeHtml(trip.destination)}</span>
+    <h1>${escapeHtml(trip.title)}</h1>
+    <div class="meta">📅 日期：${escapeHtml(trip.startDate)} ~ ${escapeHtml(trip.endDate)} &nbsp;|&nbsp; 👥 同行伙伴：${escapeHtml((trip.companionNames || ['我']).join(', '))}</div>
+  </div>
+  <h2>✈️ 完整航班与酒店住宿</h2>
+  <div class="grid-2">
+    <div>${flightsHtml}</div>
+    <div>${hotelsHtml}</div>
+  </div>
+  <h2>📌 旅行前须知</h2>
+  <div class="notes">${notesText}</div>
+  <h2>🗓️ 每日旅程</h2>
+  ${daysHtml}
+  <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 200); };<\/script>
+</body>
+</html>`;
+
+                const win = window.open('', '_blank', 'width=920,height=780');
+                if (win) {
+                    win.document.open();
+                    win.document.write(docHtml);
+                    win.document.close();
+                    this.showToast('📄 已打开 PDF 导出视图，请选择「另存为 PDF」');
+                }
+            }
+
+            convertToRM(amount, currency) {
+                const amt = parseFloat(amount) || 0;
+                const rates = { MYR: 1, JPY: 0.029, USD: 4.45, THB: 0.13, EUR: 4.80, SGD: 3.35 };
+                return (amt * (rates[currency] || 1)).toFixed(2);
+            }
+
+            calculateAAClearance(trip) {
+                if (!trip.expenses || trip.expenses.length === 0) return { transactions: [], totalSpent: '0.00' };
+                let totalSpent = 0;
+                const paidMap = {};
+                const shareMap = {};
+                const members = trip.companionNames || ['我', 'Alex', 'Sarah'];
+                members.forEach(m => { paidMap[m] = 0; shareMap[m] = 0; });
+
+                trip.expenses.forEach(exp => {
+                    const val = parseFloat(exp.convertedRM || this.convertToRM(exp.amount, exp.currency));
+                    totalSpent += val;
+                    const payer = exp.paidBy || members[0];
+                    paidMap[payer] = (paidMap[payer] || 0) + val;
+                    const splitAmong = exp.splitAmong && exp.splitAmong.length > 0 ? exp.splitAmong : members;
+                    const sharePerPerson = val / splitAmong.length;
+                    splitAmong.forEach(person => { shareMap[person] = (shareMap[person] || 0) + sharePerPerson; });
+                });
+
+                const balances = {};
+                const allNames = new Set([...Object.keys(paidMap), ...Object.keys(shareMap), ...members]);
+                allNames.forEach(name => { balances[name] = (paidMap[name] || 0) - (shareMap[name] || 0); });
+
+                const debtors = [];
+                const creditors = [];
+                Object.entries(balances).forEach(([person, bal]) => {
+                    if (bal < -0.01) debtors.push({ name: person, amount: Math.abs(bal) });
+                    else if (bal > 0.01) creditors.push({ name: person, amount: bal });
+                });
+
+                const transactions = [];
+                let dIdx = 0, cIdx = 0;
+                while (dIdx < debtors.length && cIdx < creditors.length) {
+                    const debtor = debtors[dIdx];
+                    const creditor = creditors[cIdx];
+                    const transferAmt = Math.min(debtor.amount, creditor.amount);
+                    transactions.push({ from: debtor.name, to: creditor.name, amount: transferAmt.toFixed(2) });
+                    debtor.amount -= transferAmt;
+                    creditor.amount -= transferAmt;
+                    if (debtor.amount < 0.01) dIdx++;
+                    if (creditor.amount < 0.01) cIdx++;
+                }
+
+                return { transactions, totalSpent: totalSpent.toFixed(2) };
+            }
+
+            render() {
+                const dict = this.t();
+                document.getElementById('langBtn').innerText = dict.langBtn;
+                document.getElementById('backBtn').innerText = dict.backHome;
+                document.getElementById('shareBtn').innerText = dict.shareLink;
+                if (this.cloudConnected) {
+                    this.setSyncStatus(dict.cloudSyncing, true);
+                }
+
+                const container = document.getElementById('app-content');
+                if (!this.selectedTripId) {
+                    container.innerHTML = this.renderHomeView();
+                } else {
+                    container.innerHTML = this.renderTripDetailView();
+                }
+                lucide.createIcons();
+            }
+
+            renderHomeView() {
+                const dict = this.t();
+                const today = new Date().toISOString().split('T')[0];
+                const upcoming = this.trips.filter(t => t.endDate >= today);
+
+                return `
+                    <div class="space-y-10">
+                        <div class="bg-white border border-[#DCD6CC] rounded-3xl p-8 sm:p-12 shadow-xs flex flex-col md:flex-row justify-between items-center gap-6">
+                            <div>
+                                <span class="inline-block px-3.5 py-1 rounded-full bg-[#E2DCD2] text-[#444] text-xs font-semibold mb-3">${dict.heroBadge}</span>
+                                <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#1A1817]">${dict.heroTitle}</h2>
+                                <p class="text-sm text-[#666] mt-2 max-w-xl leading-relaxed">${dict.heroDesc}</p>
+                            </div>
+                            <button onclick="app.openModal('newTrip')" class="px-6 py-3.5 bg-[#2C2A29] text-[#FDFBF7] text-sm rounded-2xl font-bold hover:bg-[#444] transition shadow-md flex items-center gap-2 whitespace-nowrap">
+                                <i data-lucide="plus" class="w-5 h-5"></i> ${dict.newTripBtn}
+                            </button>
+                        </div>
+
+                        <div class="space-y-4">
+                            <h3 class="text-xl font-bold tracking-tight text-[#1A1817] flex items-center gap-2">
+                                <i data-lucide="calendar" class="w-5 h-5 text-amber-600"></i> ${dict.upcomingTitle}
+                            </h3>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                ${upcoming.map(trip => {
+                                    const daysLeft = Math.ceil((new Date(trip.startDate) - new Date()) / (1000 * 60 * 60 * 24));
+                                    return `
+                                        <div onclick="app.selectTrip('${trip.id}')" class="bg-white border border-[#DCD6CC] rounded-3xl overflow-hidden shadow-xs hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                            <div class="h-48 relative overflow-hidden">
+                                                <img src="${trip.coverImage}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+                                                <div class="absolute top-4 right-4 bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-bold text-[#2C2A29] shadow-sm">
+                                                    ${daysLeft > 0 ? dict.daysLeftFuture(daysLeft) : dict.daysLeftToday}
+                                                </div>
+                                            </div>
+                                            <div class="p-6 space-y-3">
+                                                <span class="text-xs font-semibold text-[#666] tracking-wide uppercase bg-[#E2DCD2] px-3 py-1 rounded-full">${trip.destination}</span>
+                                                <h4 class="text-xl font-bold text-[#1A1817] group-hover:text-amber-700 transition">${trip.title}</h4>
+                                                <div class="flex justify-between items-center text-sm text-[#777] pt-2 border-t border-[#E2DCD2]">
+                                                    <span>${trip.startDate} ~ ${trip.endDate}</span>
+                                                    <span class="font-semibold text-[#2C2A29] flex items-center gap-1">${dict.enterJournal} <i data-lucide="chevron-right" class="w-4 h-4"></i></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderTripDetailView() {
+                const dict = this.t();
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                if (!trip) return '';
+
+                return `
+                    <div class="space-y-8">
+                        <div class="bg-white border border-[#DCD6CC] rounded-3xl p-6 sm:p-10 shadow-xs">
+                            <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 pb-8 border-b border-[#DCD6CC]">
+                                <div>
+                                    <span class="inline-block px-3.5 py-1 rounded-full bg-[#E2DCD2] text-[#444] text-xs font-semibold mb-3 tracking-wide">${trip.destination}</span>
+                                    <div class="flex items-center gap-3 flex-wrap">
+                                        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#1A1817]">${trip.title}</h2>
+                                        <button onclick="app.openModal('editTripMeta')" class="px-3.5 py-2 rounded-xl bg-[#ECE7DF] hover:bg-[#E2DCD2] text-gray-800 text-xs font-bold transition flex items-center gap-1.5 shadow-xs">
+                                            <i data-lucide="edit-3" class="w-4 h-4"></i> ${dict.editTripInfo}
+                                        </button>
+                                        <button onclick="app.exportTripPDF('${trip.id}')" class="px-3.5 py-2 rounded-xl bg-[#2C2A29] hover:bg-[#444] text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs">
+                                            ${dict.exportPdf}
+                                        </button>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-4 text-sm text-[#777] mt-3">
+                                        <span class="flex items-center gap-1.5 bg-[#ECE7DF] px-3 py-1 rounded-xl border border-[#DCD6CC]">
+                                            <i data-lucide="calendar" class="w-4 h-4 text-[#555]"></i> ${trip.startDate} ~ ${trip.endDate}
+                                        </span>
+                                        <span class="flex items-center gap-1.5 bg-[#ECE7DF] px-3 py-1 rounded-xl border border-[#DCD6CC]">
+                                            <i data-lucide="users" class="w-4 h-4 text-[#555]"></i> ${dict.companionsLabel} ${(trip.companionNames || ['我', 'Alex', 'Sarah']).join(', ')}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex gap-3 mt-8 border-b border-[#DCD6CC] pb-4 overflow-x-auto">
+                                ${[
+                                    { id: 'itinerary', label: dict.tabItinerary, icon: 'book-open' },
+                                    { id: 'recommendations', label: dict.tabRecommendations, icon: 'sparkles' },
+                                    { id: 'flights_hotels', label: dict.tabFlightsHotels, icon: 'plane' },
+                                    { id: 'weather', label: dict.tabWeather, icon: 'cloud-sun' },
+                                    { id: 'expenses', label: dict.tabExpenses, icon: 'dollar-sign' },
+                                    { id: 'memories', label: dict.tabMemories, icon: 'camera' }
+                                ].map(tab => `
+                                    <button onclick="app.setActiveTab('${tab.id}')" class="px-5 py-2.5 rounded-2xl text-sm font-medium transition flex items-center gap-2.5 whitespace-nowrap ${this.activeTab === tab.id ? 'bg-[#E2DCD2] text-[#2C2A29] font-semibold shadow-xs' : 'text-[#777] hover:bg-[#ECE7DF]'}">
+                                        <i data-lucide="${tab.icon}" class="w-4 h-4"></i> ${tab.label}
+                                    </button>
+                                `).join('')}
+                            </div>
+
+                            <div class="mt-8">${this.renderTabContent(trip)}</div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            setActiveTab(tabId) {
+                this.activeTab = tabId;
+                this.render();
+            }
+
+            renderTabContent(trip) {
+                switch (this.activeTab) {
+                    case 'itinerary': return this.renderItineraryTab(trip);
+                    case 'recommendations': return this.renderRecommendationsTab(trip);
+                    case 'flights_hotels': return this.renderFlightsHotelsTab(trip);
+                    case 'weather': return this.renderWeatherTab(trip);
+                    case 'expenses': return this.renderExpensesTab(trip);
+                    case 'memories': return this.renderMemoriesTab(trip);
+                    default: return '';
+                }
+            }
+
+            renderItineraryTab(trip) {
+                const days = Object.keys(trip.itinerary || { 'Day 1': [] });
+                const items = trip.itinerary[this.activeDayTab] || [];
+
+                return `
+                    <div class="space-y-6">
+                        <div class="flex justify-between items-center flex-wrap gap-4">
+                            <div>
+                                <h3 class="text-xl font-bold tracking-tight">每日行程规划与详细乘搭路线</h3>
+                                <p class="text-xs text-[#777] mt-0.5">支持随时添加、编辑、删除行程及上传照片</p>
+                            </div>
+                            <button onclick="app.openModal('itinerary')" class="px-4 py-2.5 bg-[#2C2A29] text-white text-xs rounded-xl font-medium flex items-center gap-1.5 shadow-sm hover:bg-[#444]">
+                                <i data-lucide="plus" class="w-4 h-4"></i> 添加新行程
+                            </button>
+                        </div>
+
+                        <div class="flex gap-2 overflow-x-auto pb-2 border-b border-[#DCD6CC] items-center justify-between">
+                            <div class="flex gap-2">
+                                ${days.map(d => `
+                                    <button onclick="app.setActiveDayTab('${d}')" class="px-4 py-2 rounded-xl text-sm font-bold transition ${this.activeDayTab === d ? 'bg-[#2C2A29] text-white shadow-sm' : 'bg-[#E2DCD2] text-[#555] hover:bg-[#D4CCE0]'}">${d}</button>
+                                `).join('')}
+                            </div>
+                            <button onclick="app.addNewDay()" class="text-xs bg-[#E2DCD2] text-[#2C2A29] px-3 py-2 rounded-xl font-medium hover:bg-[#D4CCE0]">+ 新增一天</button>
+                        </div>
+
+                        <div class="space-y-4 pt-2">
+                            ${items.length === 0 ? '<p class="text-sm text-[#888] bg-[#ECE7DF] p-8 rounded-2xl text-center border border-[#DCD6CC]">这一天还没有添加行程</p>' :
+                            items.map((item, idx) => `
+                                <div class="p-6 rounded-3xl bg-[#ECE7DF] border border-[#DCD6CC] space-y-3">
+                                    <div class="flex justify-between items-center">
+                                        <div class="flex items-center gap-2">
+                                            <span class="px-3 py-1 bg-[#2C2A29] text-white text-xs rounded-lg font-bold">${item.time}</span>
+                                            <span class="text-xs text-[#666] font-medium bg-[#E2DCD2] px-3 py-1 rounded-full">⏳ 开放: ${item.opening}</span>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <button onclick="app.openModal('editItinerary', {day: '${this.activeDayTab}', index: ${idx}})" class="text-gray-500 hover:text-amber-700 transition p-2 rounded-xl bg-white/60 border border-[#DCD6CC]"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                                            <button onclick="app.deleteItineraryItem('${this.activeDayTab}', ${idx})" class="text-gray-400 hover:text-red-500 transition p-2 rounded-xl bg-white/60 border border-[#DCD6CC]"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                        </div>
+                                    </div>
+                                    <h4 class="font-bold text-lg text-[#1A1817]">${item.title}</h4>
+                                    <p class="text-sm text-[#666] leading-relaxed">${item.desc}</p>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#DCD6CC] text-xs text-[#555]">
+                                        <div class="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-[#DCD6CC]">
+                                            <i data-lucide="navigation" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+                                            <span><strong>交通：</strong> ${item.transport}</span>
+                                        </div>
+                                        <div class="flex items-center justify-between bg-white p-2.5 rounded-xl border border-[#DCD6CC]">
+                                            <div class="flex items-center gap-2 truncate">
+                                                <i data-lucide="map-pin" class="w-4 h-4 text-rose-600 shrink-0"></i>
+                                                <span class="truncate"><strong>距离：</strong> ${item.distance}</span>
+                                            </div>
+                                            ${item.mapUrl ? `<a href="${item.mapUrl}" target="_blank" class="text-blue-600 hover:underline flex items-center gap-1 font-bold shrink-0 ml-2">Maps <i data-lucide="external-link" class="w-3 h-3"></i></a>` : ''}
+                                        </div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            setActiveDayTab(day) { this.activeDayTab = day; this.render(); }
+
+            addNewDay() {
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                const newDayName = prompt('请输入新天数名称（例如：Day 4）：', `Day ${Object.keys(trip.itinerary).length + 1}`);
+                if (!newDayName || trip.itinerary[newDayName]) return;
+                trip.itinerary[newDayName] = [];
+                this.activeDayTab = newDayName;
+                this.save();
+            }
+
+            deleteItineraryItem(day, idx) {
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                trip.itinerary[day].splice(idx, 1);
+                this.save();
+            }
+
+            renderRecommendationsTab(trip) {
+                const spots = trip.masterSpots || [];
+                return `
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        ${spots.map(spot => `
+                            <div class="rounded-3xl overflow-hidden border border-[#DCD6CC] bg-white shadow-xs">
+                                <div class="h-44 overflow-hidden"><img src="${spot.img}" class="w-full h-full object-cover" /></div>
+                                <div class="p-5 space-y-2">
+                                    <h4 class="font-bold text-lg text-[#1A1817]">${spot.name}</h4>
+                                    <p class="text-sm text-[#666]">${spot.desc}</p>
+                                    ${spot.mapUrl ? `<a href="${spot.mapUrl}" target="_blank" class="inline-block text-xs bg-[#ECE7DF] text-[#333] px-3 py-1.5 rounded-xl font-medium">Google Maps</a>` : ''}
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            renderFlightsHotelsTab(trip) {
+                return `
+                    <div class="space-y-8">
+                        <div class="space-y-4">
+                            <div class="flex justify-between items-center">
+                                <h3 class="text-xl font-bold">✈️ 航班信息</h3>
+                                <button onclick="app.openModal('flight')" class="px-4 py-2 bg-[#2C2A29] text-white text-xs rounded-xl font-medium">+ 添加航班</button>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                ${(trip.flights || []).map(f => `
+                                    <div class="p-5 rounded-2xl bg-[#ECE7DF] border border-[#DCD6CC] space-y-1">
+                                        <div class="font-bold text-sm">${f.type}：${f.flightNo}</div>
+                                        <p class="text-sm font-semibold">${f.route}</p>
+                                        <p class="text-xs text-[#666]">日期: ${f.date} | 时间：${f.time}</p>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                        <div class="space-y-4 pt-4 border-t border-[#DCD6CC]">
+                            <div class="flex justify-between items-center">
+                                <h3 class="text-xl font-bold">🏨 酒店与住宿</h3>
+                                <button onclick="app.openModal('hotel')" class="px-4 py-2 bg-[#2C2A29] text-white text-xs rounded-xl font-medium">+ 添加酒店</button>
+                            </div>
+                            ${(trip.hotels || []).map(h => `
+                                <div class="p-5 rounded-2xl bg-[#ECE7DF] border border-[#DCD6CC] space-y-1">
+                                    <h4 class="font-bold text-base">${h.name}</h4>
+                                    <p class="text-xs text-[#666]">📍 地址：${h.address}</p>
+                                    <p class="text-xs text-[#555]">入住：${h.checkIn} ~ 退房：${h.checkOut}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderWeatherTab(trip) {
+                const days = Object.keys(trip.itinerary || { 'Day 1': [] });
+                const dayData = (trip.dailyWeather && trip.dailyWeather[this.activeWeatherDay]) || {
+                    temp: '10°C / 3°C', condition: '晴间多云 ⛅', advice: '建议携带防风外套与充电宝。', packing: ['防风外套', '舒适运动鞋', '充电宝']
+                };
+                return `
+                    <div class="space-y-6">
+                        <div class="flex gap-2 overflow-x-auto pb-2 border-b border-[#DCD6CC]">
+                            ${days.map(d => `<button onclick="app.setActiveWeatherDay('${d}')" class="px-4 py-2 rounded-xl text-sm font-bold ${this.activeWeatherDay === d ? 'bg-[#2C2A29] text-white' : 'bg-[#E2DCD2] text-[#555]'}">${d}</button>`).join('')}
+                        </div>
+                        <div class="bg-[#ECE7DF] p-8 rounded-3xl border border-[#DCD6CC]">
+                            <div class="text-3xl font-extrabold">${dayData.temp} <span class="text-xl font-normal">${dayData.condition}</span></div>
+                            <p class="text-sm text-[#666] mt-3">${dayData.advice}</p>
+                        </div>
+                    </div>
+                `;
+            }
+
+            setActiveWeatherDay(day) { this.activeWeatherDay = day; this.render(); }
+
+            renderExpensesTab(trip) {
+                const aa = this.calculateAAClearance(trip);
+                return `
+                    <div class="space-y-6">
+                        <div class="flex justify-between items-center">
+                            <div class="text-2xl font-extrabold">💰 总消费：RM ${aa.totalSpent}</div>
+                            <button onclick="app.openModal('expense')" class="px-4 py-2.5 bg-[#2C2A29] text-white text-xs rounded-xl font-bold">+ 记一笔</button>
+                        </div>
+                        <div class="space-y-2">
+                            ${aa.transactions.map(tx => `
+                                <div class="bg-amber-50 p-4 rounded-2xl border border-amber-200 flex justify-between items-center text-sm font-bold">
+                                    <span>${tx.from} → ${tx.to}</span>
+                                    <span class="text-emerald-700">转账 RM ${tx.amount}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                        <div class="space-y-2">
+                            ${(trip.expenses || []).map(exp => `
+                                <div class="p-4 rounded-2xl bg-[#ECE7DF] border border-[#DCD6CC] flex justify-between items-center text-sm">
+                                    <div><strong>${exp.title}</strong> · 付款人: ${exp.paidBy}</div>
+                                    <div class="font-bold">${exp.currency} ${exp.amount} (≈ RM ${exp.convertedRM || this.convertToRM(exp.amount, exp.currency)})</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderMemoriesTab(trip) {
+                return `
+                    <div class="space-y-6">
+                        <div class="flex justify-between items-center">
+                            <h3 class="text-xl font-bold">旅途回忆相册</h3>
+                            <button onclick="app.openModal('memory')" class="px-4 py-2 bg-[#2C2A29] text-white text-xs rounded-xl font-bold">+ 上传回忆照片</button>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                            ${(trip.memories || []).map(m => `
+                                <div class="bg-white p-4 rounded-3xl border border-[#DCD6CC] space-y-2">
+                                    <img src="${m.url}" class="w-full h-44 object-cover rounded-2xl" />
+                                    <div class="text-xs text-[#777]">📍 ${m.location} · ${m.date}</div>
+                                    <p class="text-sm font-medium">${m.comment}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            openModal(type, data = null) {
+                const root = document.getElementById('modal-root');
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                let html = '';
+
+                if (type === 'newTrip') {
+                    html = `
+                        <h3 class="font-bold text-lg border-b border-[#DCD6CC] pb-3">✨ 创建新旅程</h3>
+                        <form onsubmit="app.handleNewTrip(event)" class="space-y-3 pt-2">
+                            <input type="text" name="title" required placeholder="旅程标题" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="text" name="destination" required placeholder="目的地" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="date" name="startDate" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                                <input type="date" name="endDate" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            </div>
+                            <input type="text" name="companions" value="我, Alex, Sarah" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="app.closeModal()" class="px-4 py-2 bg-gray-100 rounded-xl text-xs">取消</button>
+                                <button type="submit" class="px-5 py-2 bg-[#2C2A29] text-white rounded-xl text-xs font-bold">创建</button>
+                            </div>
+                        </form>
+                    `;
+                } else if (type === 'editTripMeta') {
+                    html = `
+                        <h3 class="font-bold text-lg border-b border-[#DCD6CC] pb-3">✏️ 编辑旅程信息</h3>
+                        <form onsubmit="app.handleEditTripMeta(event)" class="space-y-3 pt-2">
+                            <input type="text" name="title" value="${escapeHtml(trip.title)}" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="date" name="startDate" value="${trip.startDate}" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                                <input type="date" name="endDate" value="${trip.endDate}" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            </div>
+                            <textarea name="preTripNotes" rows="3" placeholder="旅行前须知" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm">${escapeHtml(trip.preTripNotes || '')}</textarea>
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="app.closeModal()" class="px-4 py-2 bg-gray-100 rounded-xl text-xs">取消</button>
+                                <button type="submit" class="px-5 py-2 bg-[#2C2A29] text-white rounded-xl text-xs font-bold">保存</button>
+                            </div>
+                        </form>
+                    `;
+                } else if (type === 'itinerary' || type === 'editItinerary') {
+                    const item = type === 'editItinerary' ? trip.itinerary[data.day][data.index] : { time: '10:00', title: '', desc: '', transport: '步行', distance: '', opening: '09:00 - 18:00', mapUrl: 'https://maps.google.com' };
+                    html = `
+                        <h3 class="font-bold text-lg border-b border-[#DCD6CC] pb-3">${type === 'itinerary' ? '📝 新增行程' : '✏️ 编辑行程'}</h3>
+                        <form onsubmit="app.handleItinerary(event, '${type}', ${JSON.stringify(data)})" class="space-y-3 pt-2">
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="text" name="time" value="${escapeHtml(item.time)}" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                                <input type="text" name="title" value="${escapeHtml(item.title)}" required placeholder="景点/行程名称" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            </div>
+                            <input type="text" name="transport" value="${escapeHtml(item.transport)}" placeholder="交通路线" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="text" name="distance" value="${escapeHtml(item.distance)}" placeholder="距离提示" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="text" name="opening" value="${escapeHtml(item.opening)}" placeholder="开放时间" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <textarea name="desc" placeholder="描述" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm">${escapeHtml(item.desc)}</textarea>
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="app.closeModal()" class="px-4 py-2 bg-gray-100 rounded-xl text-xs">取消</button>
+                                <button type="submit" class="px-5 py-2 bg-[#2C2A29] text-white rounded-xl text-xs font-bold">保存</button>
+                            </div>
+                        </form>
+                    `;
+                } else if (type === 'flight') {
+                    html = `
+                        <h3 class="font-bold text-lg border-b border-[#DCD6CC] pb-3">✈️ 添加航班</h3>
+                        <form onsubmit="app.handleFlight(event)" class="space-y-3 pt-2">
+                            <select name="type" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm"><option>去程</option><option>回程</option></select>
+                            <input type="text" name="flightNo" required placeholder="航班号（如 JL 0724）" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="date" name="date" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="text" name="time" placeholder="时间（如 09:15 -> 17:30）" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="text" name="route" required placeholder="航线" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="app.closeModal()" class="px-4 py-2 bg-gray-100 rounded-xl text-xs">取消</button>
+                                <button type="submit" class="px-5 py-2 bg-[#2C2A29] text-white rounded-xl text-xs font-bold">保存</button>
+                            </div>
+                        </form>
+                    `;
+                } else if (type === 'hotel') {
+                    html = `
+                        <h3 class="font-bold text-lg border-b border-[#DCD6CC] pb-3">🏨 添加酒店</h3>
+                        <form onsubmit="app.handleHotel(event)" class="space-y-3 pt-2">
+                            <input type="text" name="name" required placeholder="酒店名称" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="text" name="address" placeholder="酒店地址" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="date" name="checkIn" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                                <input type="date" name="checkOut" required class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            </div>
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="app.closeModal()" class="px-4 py-2 bg-gray-100 rounded-xl text-xs">取消</button>
+                                <button type="submit" class="px-5 py-2 bg-[#2C2A29] text-white rounded-xl text-xs font-bold">保存</button>
+                            </div>
+                        </form>
+                    `;
+                } else if (type === 'expense') {
+                    const members = trip.companionNames || ['我', 'Alex', 'Sarah'];
+                    html = `
+                        <h3 class="font-bold text-lg border-b border-[#DCD6CC] pb-3">💰 记一笔</h3>
+                        <form onsubmit="app.handleExpense(event)" class="space-y-3 pt-2">
+                            <input type="text" name="title" required placeholder="消费项目" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="number" step="0.01" name="amount" required placeholder="金额" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                                <select name="currency" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm"><option>MYR</option><option>JPY</option><option>USD</option></select>
+                            </div>
+                            <select name="paidBy" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm">${members.map(m => `<option>${m}</option>`).join('')}</select>
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="app.closeModal()" class="px-4 py-2 bg-gray-100 rounded-xl text-xs">取消</button>
+                                <button type="submit" class="px-5 py-2 bg-[#2C2A29] text-white rounded-xl text-xs font-bold">确认记账</button>
+                            </div>
+                        </form>
+                    `;
+                } else if (type === 'memory') {
+                    html = `
+                        <h3 class="font-bold text-lg border-b border-[#DCD6CC] pb-3">📸 添加回忆</h3>
+                        <form onsubmit="app.handleMemory(event)" class="space-y-3 pt-2">
+                            <input type="text" name="url" required placeholder="图片链接 https://..." class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="date" name="date" required value="${new Date().toISOString().split('T')[0]}" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <input type="text" name="location" placeholder="地点" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm" />
+                            <textarea name="comment" placeholder="心情/文字" class="w-full p-3 border border-[#DCD6CC] rounded-xl text-sm"></textarea>
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button" onclick="app.closeModal()" class="px-4 py-2 bg-gray-100 rounded-xl text-xs">取消</button>
+                                <button type="submit" class="px-5 py-2 bg-[#2C2A29] text-white rounded-xl text-xs font-bold">保存</button>
+                            </div>
+                        </form>
+                    `;
+                }
+
+                root.innerHTML = `
+                    <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+                        <div class="bg-white border border-[#DCD6CC] rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">${html}</div>
+                    </div>
+                `;
+            }
+
+            closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+
+            handleNewTrip(e) {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const comps = fd.get('companions').split(',').map(s => s.trim()).filter(Boolean);
+                this.trips.unshift({
+                    id: Date.now().toString(),
+                    title: fd.get('title'),
+                    destination: fd.get('destination'),
+                    startDate: fd.get('startDate'),
+                    endDate: fd.get('endDate'),
+                    currency: 'RM',
+                    companions: comps.length || 1,
+                    companionNames: comps.length ? comps : ['我'],
+                    preTripNotes: '1. 提前确认证件与行程凭证。',
+                    coverImage: 'https://images.unsplash.com/photo-1491557345352-5929e343eb89?w=800',
+                    dailyWeather: {}, flights: [], hotels: [],
+                    itinerary: { 'Day 1': [] }, masterSpots: [], expenses: [], memories: []
+                });
+                this.closeModal();
+                this.save();
+            }
+
+            handleEditTripMeta(e) {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                trip.title = fd.get('title');
+                trip.startDate = fd.get('startDate');
+                trip.endDate = fd.get('endDate');
+                trip.preTripNotes = fd.get('preTripNotes');
+                this.closeModal();
+                this.save();
+            }
+
+            handleItinerary(e, type, data) {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                const item = {
+                    time: fd.get('time'), title: fd.get('title'), desc: fd.get('desc'),
+                    transport: fd.get('transport'), distance: fd.get('distance'),
+                    opening: fd.get('opening'), mapUrl: fd.get('mapUrl'),
+                    photo: fd.get('photo') || ''
+                };
+                const day = data?.day || this.activeDayTab || 'Day 1';
+                if (!trip.itinerary[day]) trip.itinerary[day] = [];
+                if (type === 'editItinerary' && typeof data?.index === 'number') {
+                    trip.itinerary[day][data.index] = item;
+                } else {
+                    trip.itinerary[day].push(item);
+                }
+                this.closeModal();
+                this.save();
+            }
+
+            handleFlight(e) {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                trip.flights = trip.flights || [];
+                trip.flights.push({
+                    id: 'f_' + Date.now(),
+                    type: fd.get('type'),
+                    flightNo: fd.get('flightNo'),
+                    date: fd.get('date'),
+                    time: fd.get('time'),
+                    route: fd.get('route')
+                });
+                this.closeModal();
+                this.save();
+            }
+
+            handleHotel(e) {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                trip.hotels = trip.hotels || [];
+                trip.hotels.push({
+                    id: 'h_' + Date.now(),
+                    name: fd.get('name'),
+                    address: fd.get('address'),
+                    checkIn: fd.get('checkIn'),
+                    checkOut: fd.get('checkOut')
+                });
+                this.closeModal();
+                this.save();
+            }
+
+            handleExpense(e) {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                const amt = parseFloat(fd.get('amount')) || 0;
+                const curr = fd.get('currency') || 'MYR';
+                const members = trip.companionNames || ['我', 'Alex', 'Sarah'];
+                trip.expenses = trip.expenses || [];
+                trip.expenses.push({
+                    id: 'e_' + Date.now(),
+                    title: fd.get('title'),
+                    amount: amt,
+                    currency: curr,
+                    convertedRM: this.convertToRM(amt, curr),
+                    paidBy: fd.get('paidBy') || members[0],
+                    splitMode: 'equal',
+                    splitAmong: members,
+                    customShares: {},
+                    category: '餐饮'
+                });
+                this.closeModal();
+                this.save();
+            }
+
+            handleMemory(e) {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const trip = this.trips.find(t => t.id === this.selectedTripId);
+                trip.memories = trip.memories || [];
+                trip.memories.unshift({
+                    id: 'm_' + Date.now(),
+                    url: fd.get('url'),
+                    date: fd.get('date'),
+                    location: fd.get('location'),
+                    comment: fd.get('comment')
+                });
+                this.closeModal();
+                this.save();
+            }
+        }
+
+        const app = new TravelApp();
+        window.app = app;
+    </script>
+
+</body></html>
